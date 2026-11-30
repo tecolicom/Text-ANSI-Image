@@ -25,7 +25,8 @@ our @CELL = (8, 17);
 our $TIMEOUT = 0.5;
 
 # Pixels of an image in a point, when the size of a cell is in points:
-# 2, as an image for a Retina display, which is as large on the others
+# 2, as an image of high resolution for a Retina display (srcset 2x of
+# HTML), shown as it is there and thinned out on the others
 our $DENSITY = 2;
 
 # Lines of the terminal which an image leaves free
@@ -188,7 +189,19 @@ sub rows {
     if (my $types = $opt{types} // $self->{types}) {
 	grep { $_ eq $type } @$types or return;
     }
-    my($cols, $rows) = $self->cells($w, $h, %opt) or return;
+    # the size in points given (the width and height of an HTML <img>),
+    # one of them alone keeping the aspect ratio, as the pixels of an
+    # image of $DENSITY for the cells; the image itself is sent as it is
+    my($sw, $sh) = ($w, $h);
+    if (my($pw, $ph) = @{$opt{size} // []}) {
+	$pw //= 0; $ph //= 0;
+	($sw, $sh) = $pw && $ph ? ($pw, $ph)
+		   : $pw        ? ($pw, $pw * $h / $w)
+		   : $ph        ? ($ph * $w / $h, $ph)
+		   :              ($w / $DENSITY, $h / $DENSITY);
+	$_ *= $DENSITY for $sw, $sh;
+    }
+    my($cols, $rows) = $self->cells($sw, $sh, %opt) or return;
     $self->render($file, $w, $h, $type, $cols, $rows);
 }
 
@@ -306,8 +319,8 @@ sub shell_cellsize {
     my(undef, undef, $x, $y) = tty_size() or return;
     my $scale = $x && $y && screen_scale() or return;
     # the pixels of a cell are counted over the whole window, with its
-    # margins: whole pixels
-    map { sprintf '%.0f', $_ / $scale * $DENSITY } $x, $y;
+    # margins: a tenth is enough, as a cell in points may be a half
+    map { sprintf('%.1f', $_ / $scale * $DENSITY) + 0 } $x, $y;
 }
 
 # The width and height of a cell in points, asked of the terminal by
@@ -491,6 +504,12 @@ image, of a type not in B<types>, or cannot be converted.  B<width>,
 B<rows> and B<types> may be given for this call.  An image is as large
 as its pixels, and not larger than the room.
 
+B<size> =E<gt> [ I<W>, I<H> ] gives the size of the image in points,
+as the C<width> and C<height> of an HTML C<< <img> >>: one of them
+alone (the other C<undef> or 0) keeps the aspect ratio.  The image is
+sent as it is, and the terminal fits it to the cells, so that an image
+larger in pixels is drawn finer on a Retina display.
+
 =item B<flush>
 
 Sends to the terminal what the rows given so far need: the images
@@ -563,8 +582,11 @@ over it.
 Without it, the terminal is asked for the size of a cell in points
 by C<ReportCellSize> of iTerm2, once in a process, and a point is
 taken as two pixels of an image (C<$Text::ANSI::Image::DENSITY>), as
-on a Retina display: an image takes the same cells on any display, as
-large as on a Retina display.  The terminal is asked, and the answer
+an image of high resolution (C<2x> of C<srcset> of HTML): it is shown
+as it is on a Retina display and thinned out on others, and takes the
+same cells on both.  The size of an image in points can be given to
+B<rows> by B<size>, as the C<width> and C<height> of an HTML
+C<< <img> >>.  The terminal is asked, and the answer
 waited for half a second at most, less when it answers the request of
 the device attributes which follows.  Other terminals are not known
 to tell the size in points; then the size of a cell in the pixels of

@@ -40,6 +40,21 @@ for my $wrong ('large', '8', '0x17', '8x17x2') {
     is(scalar @warn, 0, 'TERM_CELLSIZE empty: no warning');
 }
 
+# size: the size of the image in points, as the width and height of an
+# HTML <img>; a point is $DENSITY (2) pixels of the size of a cell
+{
+    use File::Temp qw(tempdir);
+    my $dir = tempdir(CLEANUP => 1);
+    my $file = png("$dir/a.png", 640, 320);
+    my $img = Text::ANSI::Image->new(method => 'kitty', term => '200x60:16x34');
+    my $n = sub { my @r = $img->rows($file, @_); (scalar(() = $r[0] =~ /\x{10EEEE}/g), scalar @r) };
+    is_deeply([ $n->() ], [ 40, 10 ], 'no size: the pixels of the image');
+    is_deeply([ $n->(size => [ 640 ]) ], [ 80, 19 ], 'size: the width in points, the height by the ratio');
+    is_deeply([ $n->(size => [ undef, 160 ]) ], [ 40, 10 ], 'size: the height alone');
+    is_deeply([ $n->(size => [ 320, 320 ]) ], [ 40, 19 ], 'size: both');
+    is_deeply([ $n->(size => [ 2000 ]) ], [ 200, 48 ], 'size: not wider than the terminal');
+}
+
 # shellenv is exported for the shell
 ok(do { Text::ANSI::Image->import('shellenv'); defined &main::shellenv },
    'shellenv can be imported');

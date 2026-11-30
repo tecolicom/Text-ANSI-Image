@@ -109,6 +109,12 @@ them.
     **rows** and **types** may be given for this call.  An image is as large
     as its pixels, and not larger than the room.
 
+    **size** => \[ _W_, _H_ \] gives the size of the image in points,
+    as the `width` and `height` of an HTML `<img>`: one of them
+    alone (the other `undef` or 0) keeps the aspect ratio.  The image is
+    sent as it is, and the terminal fits it to the cells, so that an image
+    larger in pixels is drawn finer on a Retina display.
+
 - **flush**
 
     Sends to the terminal what the rows given so far need: the images
@@ -173,8 +179,11 @@ Text::ANSI::Image, which has:
     Without it, the terminal is asked for the size of a cell in points
     by `ReportCellSize` of iTerm2, once in a process, and a point is
     taken as two pixels of an image (`$Text::ANSI::Image::DENSITY`), as
-    on a Retina display: an image takes the same cells on any display, as
-    large as on a Retina display.  The terminal is asked, and the answer
+    an image of high resolution (`2x` of `srcset` of HTML): it is shown
+    as it is on a Retina display and thinned out on others, and takes the
+    same cells on both.  The size of an image in points can be given to
+    **rows** by **size**, as the `width` and `height` of an HTML
+    `<img>`.  The terminal is asked, and the answer
     waited for half a second at most, less when it answers the request of
     the device attributes which follows.  Other terminals are not known
     to tell the size in points; then the size of a cell in the pixels of

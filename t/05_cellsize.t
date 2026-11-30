@@ -41,7 +41,8 @@ for my $wrong ('large', '8', '0x17', '8x17x2') {
 }
 
 # size: the size of the image in points, as the width and height of an
-# HTML <img>; a point is $DENSITY (2) pixels of the size of a cell
+# HTML <img>; a point is $DENSITY (1) pixel of the size of a cell, so
+# that an image of 640 pixels given 320 points takes half the cells
 {
     use File::Temp qw(tempdir);
     my $dir = tempdir(CLEANUP => 1);
@@ -49,10 +50,10 @@ for my $wrong ('large', '8', '0x17', '8x17x2') {
     my $img = Text::ANSI::Image->new(method => 'kitty', term => '200x60:16x34');
     my $n = sub { my @r = $img->rows($file, @_); (scalar(() = $r[0] =~ /\x{10EEEE}/g), scalar @r) };
     is_deeply([ $n->() ], [ 40, 10 ], 'no size: the pixels of the image');
-    is_deeply([ $n->(size => [ 640 ]) ], [ 80, 19 ], 'size: the width in points, the height by the ratio');
-    is_deeply([ $n->(size => [ undef, 160 ]) ], [ 40, 10 ], 'size: the height alone');
-    is_deeply([ $n->(size => [ 320, 320 ]) ], [ 40, 19 ], 'size: both');
-    is_deeply([ $n->(size => [ 2000 ]) ], [ 200, 48 ], 'size: not wider than the terminal');
+    is_deeply([ $n->(size => [ 320 ]) ], [ 20, 5 ], 'size: the width in points, the height by the ratio');
+    is_deeply([ $n->(size => [ undef, 160 ]) ], [ 20, 5 ], 'size: the height alone');
+    is_deeply([ $n->(size => [ 320, 320 ]) ], [ 20, 10 ], 'size: both');
+    is_deeply([ $n->(size => [ 4000 ]) ], [ 200, 48 ], 'size: not wider than the terminal');
 }
 
 # shellenv is exported for the shell

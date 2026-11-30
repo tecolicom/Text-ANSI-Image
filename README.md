@@ -113,7 +113,8 @@ them.
     as the `width` and `height` of an HTML `<img>`: one of them
     alone (the other `undef` or 0) keeps the aspect ratio.  The image is
     sent as it is, and the terminal fits it to the cells, so that an image
-    larger in pixels is drawn finer on a Retina display.
+    with twice as many pixels as its size is drawn finer on a Retina
+    display, as `2x` of `srcset` in HTML.
 
 - **flush**
 
@@ -177,13 +178,12 @@ Text::ANSI::Image, which has:
     over it.
 
     Without it, the terminal is asked for the size of a cell in points
-    by `ReportCellSize` of iTerm2, once in a process, and a point is
-    taken as two pixels of an image (`$Text::ANSI::Image::DENSITY`), as
-    an image of high resolution (`2x` of `srcset` of HTML): it is shown
-    as it is on a Retina display and thinned out on others, and takes the
-    same cells on both.  The size of an image in points can be given to
-    **rows** by **size**, as the `width` and `height` of an HTML
-    `<img>`.  The terminal is asked, and the answer
+    by `ReportCellSize` of iTerm2, once in a process, and a pixel of an
+    image is taken as a point (`$Text::ANSI::Image::DENSITY`, 1), as a
+    web browser shows an image: it takes the same cells on a Retina
+    display and on others, as large as in a browser.  The size of an image
+    in points can be given to **rows** by **size**, as the `width` and
+    `height` of an HTML `<img>`.  The terminal is asked, and the answer
     waited for half a second at most, less when it answers the request of
     the device attributes which follows.  Other terminals are not known
     to tell the size in points; then the size of a cell in the pixels of

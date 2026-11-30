@@ -8,6 +8,8 @@ use Carp;
 use File::Spec;
 use File::Temp ();
 use POSIX qw(ceil floor);
+use Exporter 'import';
+our @EXPORT_OK = qw(shellenv);
 
 # The methods which auto tries, in order: the first which the terminal
 # supports is taken.
@@ -18,6 +20,13 @@ our @TYPES = qw(png jpeg gif);
 
 # The size of a cell in pixels when the terminal does not tell it
 our @CELL = (8, 17);
+
+# Seconds to wait for the answer of the terminal when it is asked
+our $TIMEOUT = 0.5;
+
+# Pixels of an image in a point, when the size of a cell is in points:
+# 2, as an image for a Retina display, which is as large on the others
+our $DENSITY = 2;
 
 # Lines of the terminal which an image leaves free
 our $MARGIN = 4;
@@ -79,27 +88,32 @@ sub max_cells { 0 }
 
 # Columns, rows and the size of a cell in pixels of the terminal: from
 # term, "COLSxROWS" or "COLSxROWS:WxH", or from the window size of the
-# tty.  The size of a cell is 0 when it is not known.  An empty list
-# when there is no terminal.  As a class method, term is the argument.
+# tty.  The size of a cell not in term is TERM_CELLSIZE, the pixels of
+# an image which a cell takes, or, for the tty, the size in points
+# which the terminal tells (iTerm2) times $DENSITY, or else the pixels
+# of the screen (twice as many on a Retina display), or 0 when it is
+# not known.  An empty list when there is no terminal.  As a class
+# method, term is the argument.
 sub terminal {
     my $self = shift;
     $self = { term => shift } unless ref $self;
     $self->{_terminal} //= do {
 	my $spec = $self->{term};
-	my @r;
+	my(@r, $cell);
 	if (defined $spec and $spec ne '') {
 	    @r = $spec =~ /\A(\d+)x(\d+)(?::(\d+)x(\d+))?\z/
 		or croak "Text::ANSI::Image: COLSxROWS:WxH expected for term, not '$spec'";
 	    $_ //= 0 for @r;
-	} elsif (open my $tty, '+<', '/dev/tty') {
-	    my $TIOCGWINSZ = $^O eq 'darwin' ? 0x40087468 : 0x5413;
-	    my $buf = "\0" x 8;
-	    if (ioctl $tty, $TIOCGWINSZ, $buf) {
-		my($rows, $cols, $x, $y) = unpack 'S4', $buf;
-		@r = ($cols, $rows,
-		      $cols && $x ? $x / $cols : 0,
-		      $rows && $y ? $y / $rows : 0) if $rows && $cols;
-	    }
+	    $cell = $r[2] && $r[3];
+	} else {
+	    @r = tty_size();
+	}
+	# the size of a cell not given in term: TERM_CELLSIZE, or the size
+	# in points which the terminal tells, when the size is of the tty
+	if (@r and not $cell) {
+	    my @cell = env_cellsize();
+	    @cell = asked_cellsize() if not @cell and not (defined $spec and $spec ne '');
+	    @r[2, 3] = @cell if @cell;
 	}
 	\@r;
     };
@@ -222,6 +236,124 @@ sub png {
 # Forget the files made by png
 sub temp_done { delete shift->{_temp} }
 
+# Columns, rows and the size of a cell in the pixels of the screen, from
+# the window size of the tty; the size of a cell is 0 when it is not
+# told.  An empty list when there is no tty.
+sub tty_size {
+    open my $tty, '+<', '/dev/tty' or return;
+    my $TIOCGWINSZ = $^O eq 'darwin' ? 0x40087468 : 0x5413;
+    my $buf = "\0" x 8;
+    ioctl $tty, $TIOCGWINSZ, $buf or return;
+    my($rows, $cols, $x, $y) = unpack 'S4', $buf;
+    $rows && $cols or return;
+    ($cols, $rows, $x ? $x / $cols : 0, $y ? $y / $rows : 0);
+}
+
+# The pixels of the screen in a point, of the main screen of macOS (the
+# one with the window in front), by osascript; empty when not known
+sub screen_scale {
+    $^O eq 'darwin' or return;
+    open my $fh, '-|', 'osascript', '-l', 'JavaScript', '-e',
+	'ObjC.import("AppKit"); $.NSScreen.mainScreen.backingScaleFactor'
+	or return;
+    my $scale = <$fh> // return;
+    close $fh or return;
+    $scale =~ /\A\s*(\d+(?:\.\d+)?)\s*\z/ && $1 > 0 ? $1 : ();
+}
+
+# The size of a cell in TERM_CELLSIZE, WxH; a wrong one is warned of
+sub env_cellsize {
+    my $env = $ENV{TERM_CELLSIZE} // return;
+    $env eq '' and return;
+    my @cell = $env =~ /\A(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)\z/;
+    if (not @cell or not $cell[0] > 0 && $cell[1] > 0) {
+	carp "Text::ANSI::Image: WxH expected for TERM_CELLSIZE, not '$env'";
+	return;
+    }
+    @cell;
+}
+
+# The size of a cell in the pixels of an image: the size in points
+# which the terminal tells, times $DENSITY; asked once in a process
+my $asked;
+sub asked_cellsize {
+    $asked //= [ map { $_ * $DENSITY } ask_cellsize() ];
+    @$asked;
+}
+
+# shellenv: print the lines which set the environment of this module in
+# a shell, for eval; only those of the variables which are known.
+# True when it prints any.
+#   eval "$(perl -MText::ANSI::Image=shellenv -e shellenv)"
+sub shellenv {
+    my @line;
+    if (my($w, $h) = shell_cellsize()) {
+	push @line, sprintf "export TERM_CELLSIZE=%gx%g\n", $w, $h;
+    }
+    print @line;
+    scalar @line;
+}
+
+# The size of a cell in the pixels of an image, for TERM_CELLSIZE: the
+# size in points which the terminal tells (iTerm2), or else the size in
+# the pixels of the screen which the tty tells, divided by the scale of
+# the screen (macOS), both times $DENSITY.  Asking macOS takes a tenth
+# of a second, which is why it is done here, once in a shell, and not
+# for each image.  Empty when not known.
+sub shell_cellsize {
+    my($w, $h) = asked_cellsize();
+    return ($w, $h) if $w;
+    my(undef, undef, $x, $y) = tty_size() or return;
+    my $scale = $x && $y && screen_scale() or return;
+    # the pixels of a cell are counted over the whole window, with its
+    # margins: whole pixels
+    map { sprintf '%.0f', $_ / $scale * $DENSITY } $x, $y;
+}
+
+# The width and height of a cell in points, asked of the terminal by
+# ReportCellSize of iTerm2, followed by the request of the primary
+# device attributes (DA1), which every terminal answers, so that the
+# answer of one which does not know the first is not waited for.
+sub ask_cellsize {
+    my $answer = ask_tty("\e]1337;ReportCellSize\a\e[c", qr/\e\[\?[\d;]*c/) // return;
+    $answer =~ /\e\]1337;ReportCellSize=([\d.]+);([\d.]+)/ or return;
+    $2 > 0 && $1 > 0 or return;
+    ($2, $1);
+}
+
+# Send REQUEST to the terminal and read its answer until END, or for
+# $TIMEOUT seconds; undef when there is no terminal to ask.  A process
+# which is not in the foreground does not touch the terminal, which
+# would stop it (as Getopt::EX::termcolor does).
+sub ask_tty {
+    my($request, $end) = @_;
+    open my $tty, '+<', '/dev/tty' or return;
+    my $fd = fileno $tty;
+    POSIX::tcgetpgrp($fd) == getpgrp() or return;
+    local $SIG{TTOU} = local $SIG{TTIN} = 'IGNORE';
+    my $save = POSIX::Termios->new;
+    $save->getattr($fd) or return;
+    my $raw = POSIX::Termios->new;
+    $raw->getattr($fd);
+    $raw->setlflag($raw->getlflag & ~(POSIX::ECHO() | POSIX::ICANON()));
+    $raw->setcc(POSIX::VMIN(), 1);
+    $raw->setcc(POSIX::VTIME(), 0);
+    $raw->setattr($fd, POSIX::TCSANOW());
+    syswrite $tty, $request;
+    require Time::HiRes;
+    my $limit = Time::HiRes::time() + $TIMEOUT;
+    my $answer = '';
+    while ($answer !~ $end) {
+	my $left = $limit - Time::HiRes::time();
+	last if $left <= 0;
+	vec(my $rin = '', $fd, 1) = 1;
+	select($rin, undef, undef, $left) > 0 or last;
+	sysread($tty, $answer, 256, length $answer) or last;
+    }
+    $save->setattr($fd, POSIX::TCSANOW());
+    $answer;
+}
+
 sub which {
     my $name = shift;
     for my $dir (File::Spec->path) {
@@ -310,7 +442,8 @@ unknown name dies.
 
 The size of the terminal, in columns and rows, and the size of a cell
 in pixels.  By default it is read from F</dev/tty>.  A cell of 8x17
-pixels is taken when its size is not known.
+pixels is taken when its size is not known.  The size of a cell not
+given here is B<TERM_CELLSIZE> when it is set; see L</ENVIRONMENT>.
 
 =item B<tty> => I<FILE>
 
@@ -415,6 +548,60 @@ What is sent to the terminal (default: nothing).
 =back
 
 B<png> is there for a method which needs a PNG of the image.
+
+=head1 ENVIRONMENT
+
+=over 4
+
+=item B<TERM_CELLSIZE>=I<W>B<x>I<H>
+
+The size of a cell, in the pixels of an image, in place of the size
+which the terminal tells or which is asked of it.  The numbers may
+have fractions, as C<12x24.5>.  The size given by B<term> is taken
+over it.
+
+Without it, the terminal is asked for the size of a cell in points
+by C<ReportCellSize> of iTerm2, once in a process, and a point is
+taken as two pixels of an image (C<$Text::ANSI::Image::DENSITY>), as
+on a Retina display: an image takes the same cells on any display, as
+large as on a Retina display.  The terminal is asked, and the answer
+waited for half a second at most, less when it answers the request of
+the device attributes which follows.  Other terminals are not known
+to tell the size in points; then the size of a cell in the pixels of
+the screen is taken, which a terminal counts twice as many on a
+Retina display as on others, so that an image takes half as many
+cells there.
+
+The variable saves asking the terminal, or gives a size where it
+cannot be asked.
+
+=back
+
+=head1 FUNCTIONS
+
+=over 4
+
+=item B<shellenv>
+
+Prints the lines which set the variables of L</ENVIRONMENT> in a
+shell, for C<eval>, and returns true; a variable which is not known is
+left out, so that it is not set, and nothing is printed and false
+returned when none is known.  In a shell, so that the terminal is not
+asked by each command:
+
+    eval "$(perl -MText::ANSI::Image=shellenv -e shellenv)"
+
+It prints C<export TERM_CELLSIZE=>I<W>B<x>I<H>, the size of a cell in
+the pixels of an image: the size in points which the terminal tells
+(iTerm2), or else, on macOS, the size in the pixels of the screen
+which the tty tells divided by the scale of the main screen, which is
+asked of macOS by C<osascript> (a tenth of a second), both times
+C<$Text::ANSI::Image::DENSITY>: the same size on a Retina display and
+on others, in any terminal which tells the size of its window in
+pixels.  The scale is of the screen when it is run, so run it on the
+screen where the terminal is used.
+
+=back
 
 =head1 SEE ALSO
 

@@ -42,11 +42,13 @@
       },
       "runtime" : {
          "requires" : {
+            "Compress::Zlib" : "0",
             "File::Temp" : "0",
             "Getopt::EX" : "3.05",
             "Getopt::EX::Hashed" : "1.06",
             "Getopt::EX::RPN" : "0",
             "MIME::Base64" : "0",
+            "Time::HiRes" : "0",
             "perl" : "v5.16.0"
          }
       },

@@ -13,7 +13,7 @@ Text::ANSI::Image - images as lines of text for the terminal
 
 # VERSION
 
-Version 0.07
+Version 0.08
 
 # DESCRIPTION
 

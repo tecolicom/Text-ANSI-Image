@@ -1,6 +1,6 @@
 package Text::ANSI::Image;
 
-our $VERSION = "0.07";
+our $VERSION = "0.08";
 
 use v5.16;
 use warnings;
@@ -603,7 +603,7 @@ Text::ANSI::Image - images as lines of text for the terminal
 
 =head1 VERSION
 
-Version 0.07
+Version 0.08
 
 =head1 DESCRIPTION
 

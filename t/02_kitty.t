@@ -451,7 +451,7 @@ ok(!eval { Text::ANSI::Image::kitty::write_file("$dir/no/such/dir/x.png", "x") }
 {
     my $plain = sub {
 	my $s = shift;
-	$s =~ s{\ePtmux;((?:\e\e|[^\e])*)\e\\}{ $1 =~ s/\e\e/\e/gr }ger;
+	$s =~ s{\ePtmux;((?:[^\e]++|\e\e)*)\e\\}{ $1 =~ s/\e\e/\e/gr }ger;
     };
     my $count = sub { scalar(() = $_[0] =~ /$_[1]/g) };
     for my $opt ([], [ inline => 'data' ], [ inline => 'file' ]) {
@@ -470,7 +470,7 @@ ok(!eval { Text::ANSI::Image::kitty::write_file("$dir/no/such/dir/x.png", "x") }
     unlink $tty;
     # tmux drops a sequence of more than 1 MB
     my $big = join '', map { "\e_Gm=1;" . 'A' x 4096 . "\e\\" } 1 .. 300;
-    my @dcs = kitty(tmux => 1)->pass("x${big}y") =~ /(\ePtmux;(?:\e\e|[^\e])*\e\\)/g;
+    my @dcs = kitty(tmux => 1)->pass("x${big}y") =~ /(\ePtmux;(?:[^\e]++|\e\e)*\e\\)/g;
     ok(@dcs == 3 && !(grep { length > 510_000 } @dcs), 'tmux: long ones in some sequences');
     ok($plain->(kitty(tmux => 1)->pass("x${big}y")) eq "x${big}y", 'tmux: nothing lost');
     my $img = kitty(tmux => 'file');

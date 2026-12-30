@@ -280,6 +280,13 @@ Text::ANSI::Image, which has:
     finer when the screen has more pixels than the image needs, as on a
     Retina display.  A larger size makes images smaller.
 
+- **TERM\_SCREEN\_CELL**=_W_**x**_H_
+
+    The pixels of the screen in a cell, for a terminal which does not tell
+    them, as in a container of **docker**.  When the terminal tells them,
+    it is not used.  It decides how finely an image is drawn, not how many
+    cells it takes.
+
 # SEE ALSO
 
 [Terminal graphics protocol, Unicode placeholders](https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders)
